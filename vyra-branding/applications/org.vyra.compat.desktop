@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Vyra Compatibility Center
+GenericName=Compatibility Center
+Comment=Run Windows, macOS and Linux apps on Vyra OS — native first, compatibility on demand
+Exec=konsole -e /usr/share/vyra/vyra-compat.py --menu
+Icon=vyra
+Terminal=false
+Categories=System;Settings;Game;
+StartupNotify=true
+X-Vyra-Component=compat

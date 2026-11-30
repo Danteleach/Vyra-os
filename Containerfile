@@ -334,6 +334,56 @@ RUN sed -i "s/^NAME=.*/NAME=\"Vyra OS\"/; s/^PRETTY_NAME=.*/PRETTY_NAME=\"Vyra O
 RUN mkdir -p /usr/share/discover \
     && cp /usr/share/vyra/branding/discover/featuredurlrc /usr/share/discover/featuredurlrc
 
+# VYRA COMPAT — Priority 2 foundation (Compatibility Directive §3, P2) +
+# opt-in Priority 4 (BUILD_CHANGE_REGISTER.md "Size tension").
+# What this installs, and what it deliberately does NOT:
+# - Flathub remote (system) — the Store catalogue is 109/120 Flathub apps
+#   (Steam, Heroic, Bottles, Lutris); none is installable until a remote
+#   exists. A remote is config only: it does NOT grow the ISO.
+# - fuse-libs — the FUSE 2.x runtime library type-2 AppImages need
+#   (libfuse.so.2). The image already ships fuse3; AppImages still fail
+#   without this (verified against the Fedora 45 repo metadata,
+#   2026-11-30: fuse-libs is in the repo). Tiny.
+# - The vyra-compat manager (scripts/vyra-compat.py + config): detects an
+#   executable's type/architecture, recommends a native build FIRST
+#   (Store catalogue + installed Flatpaks, directive §3.3), manages
+#   per-app profiles and compatibility reports in user data, and installs
+#   engines ON DEMAND from Flathub (Bottles / Lutris / Heroic / Steam +
+#   Proton / ProtonUp-Qt — all five Flathub IDs verified 200 via the
+#   appstream API, 2026-11-30) into the user's Flatpak area, never into
+#   the immutable image. Bottles/Lutris CLI launch paths verified against
+#   their docs (bottles-cli run -b <bottle> -e <exe>; lutris:rungame[id]/).
+# - The Compatibility Center desktop entry (Konsole + manager --menu).
+# DELIBERATELY NOT baked in — the owner size decision is still open
+# (register options: packs / opt-in / accept a ~5-7 GiB Part 1): no Wine
+#   RPM, no Steam/Proton, no Bottles/Lutris binaries, no Darling, no
+#   Gamescope/MangoHud. Wine arrives as a Bottles/Lutris runner downloaded
+#   on demand into user data; Proton arrives with Steam; Gamescope/
+#   MangoHud need the image or a pack (the manager reports them as
+#   unavailable until then). Darling stays experimental and uninstalled
+#   (directive §3.2 — never presented as working).
+# Verification is the live-system harness scripts/compat-test.py
+# (run on the booted image) + the run-28 boot test.
+COPY scripts/vyra-compat.py /usr/share/vyra/vyra-compat.py
+COPY scripts/vyra-compat/config.json /usr/share/vyra/compat/config.json
+COPY scripts/compat-test.py /usr/share/vyra/compat-test.py
+COPY vyra-branding/applications/org.vyra.compat.desktop /usr/share/applications/org.vyra.compat.desktop
+RUN --mount=type=bind,source=certs/hatch-egress-ca.crt,target=/tmp/hatch-egress-ca.crt,ro \
+    --mount=type=bind,source=scripts/sandbox-ca.sh,target=/tmp/sandbox-ca.sh,ro \
+    sh /tmp/sandbox-ca.sh trust \
+    && dnf5 install -y fuse-libs \
+    && dnf5 clean all \
+    && flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo \
+    && chmod 0755 /usr/share/vyra/vyra-compat.py /usr/share/vyra/compat-test.py \
+    && sh /tmp/sandbox-ca.sh remove \
+    && flatpak remote-list | grep -q '^flathub' \
+    && test -s /usr/share/vyra/vyra-compat.py \
+    && test -s /usr/share/vyra/compat/config.json \
+    && test -s /usr/share/vyra/compat-test.py \
+    && test -s /usr/share/applications/org.vyra.compat.desktop \
+    && python3 -c "import sys; [compile(open(f).read(), f, 'exec') for f in sys.argv[1:]]" /usr/share/vyra/vyra-compat.py /usr/share/vyra/compat-test.py \
+    && echo 'VYRA COMPAT foundation installed; Flathub remote configured'
+
 # Hardware discovery (host-side script, also shipped in-image for first-boot use).
 COPY scripts/hardware-report.sh /usr/share/vyra/hardware-report.sh
 COPY scripts/hardware-report.py /usr/share/vyra/hardware-report.py
