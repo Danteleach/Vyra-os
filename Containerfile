@@ -8,9 +8,9 @@
 #  have failed run #26 — Quay garbage-collects unreferenced digests
 #  within ~a day):
 #   quay.io/fedora/fedora-bootc:45
-#   manifest-list digest sha256:28d699682aa6f6b48c96864032717c596020d5d9890f83f488454e0d72f955b7
+#   manifest-list digest sha256:9c71e5850c7cc5f2c249c48809294b96dff2a4dfa7cd99557f6e384ed5d98e40
 #   (Quay API, checked Fri 2026-11-27, 4 children)
-#   amd64 child digest sha256:30c120e9b7ad3d7c94ae9ead413025f316775adf94f8d5fb3f9a62f808f0763a
+#   amd64 child digest sha256:464ee32fab3d4d8d68c1fe407e590ff3243373b9ab47b8ad745d3d827b4ca03c
 #   (from the Quay registry API manifest list, verified resolving)
 # LESSON 2026-11-24: podman 4.9.3 in this environment FAILS pulling by the
 # manifest-list digest ("can't talk to a V1 container registry", exit 125),
@@ -19,7 +19,7 @@
 # Re-verify digests at build time — Fedora 45 tags move with updates.
 # Fedora 46 was seen emerging 2026-11-09 in upstream renovate activity;
 # 0.1 stays on 45 for stability. Do not move to 46 without a Phase decision.
-FROM quay.io/fedora/fedora-bootc:45@sha256:30c120e9b7ad3d7c94ae9ead413025f316775adf94f8d5fb3f9a62f808f0763a
+FROM quay.io/fedora/fedora-bootc:45@sha256:464ee32fab3d4d8d68c1fe407e590ff3243373b9ab47b8ad745d3d827b4ca03c
 
 # Single source of truth for the Vyra version is the VERSION file at the
 # repo root (docs/VERSION_NAMING.md). CI and the build scripts pass it as
@@ -33,8 +33,8 @@ LABEL org.opencontainers.image.description="Vyra bootc-based Linux foundation"
 LABEL org.opencontainers.image.vendor="VFM Studios"
 LABEL org.opencontainers.image.version="${Vyra_VERSION}"
 LABEL io.vyra.base="quay.io/fedora/fedora-bootc:45"
-LABEL io.vyra.base-digest="sha256:30c120e9b7ad3d7c94ae9ead413025f316775adf94f8d5fb3f9a62f808f0763a"
-LABEL io.vyra.base-manifest-list-digest="sha256:28d699682aa6f6b48c96864032717c596020d5d9890f83f488454e0d72f955b7"
+LABEL io.vyra.base-digest="sha256:464ee32fab3d4d8d68c1fe407e590ff3243373b9ab47b8ad745d3d827b4ca03c"
+LABEL io.vyra.base-manifest-list-digest="sha256:9c71e5850c7cc5f2c249c48809294b96dff2a4dfa7cd99557f6e384ed5d98e40"
 LABEL io.vyra.base-digest-checked="2026-11-27"
 
 # Build-host TLS workaround (this sandbox VM only): the egress proxy MITMs
