@@ -91,7 +91,20 @@ Desktop entry: `vyra-branding/applications/org.vyra.arena.desktop`
 
 ## Size
 
-Gamescope + MangoHud were estimated at +~60 MB in the register; the
-GameMode packages are small (a few MB). Exact installed sizes to be
-confirmed from the run-29 build log; the core ISO was ~3.02 GiB at
-run 27 and the owner accepted that as Part 1.
+Verified 2026-11-30 from the Fedora 45 repodata (release + updates repos,
+streamed and parsed — the two backgrounded verification runs were interrupted
+by a runtime restart and re-run to completion): the five Game Mode packages
+the Containerfile installs total **24,344,032 bytes installed (~23.2 MiB)**,
+not the +~60 MB estimated in the register.
+
+| Package | Version (highest across base + updates) | Installed |
+|---|---|---|
+| gamemode.x86_64 | 1.8.2-5.fc45 | 306,072 B |
+| gamemode.i686 | 1.8.2-5.fc45 | 303,580 B |
+| mangohud.x86_64 | 0.8.3~rc1-4.fc45 | 9,474,392 B |
+| mangohud.i686 | 0.8.3~rc1-4.fc45 | 10,042,793 B |
+| gamescope.x86_64 | 3.16.31-1.fc45 (updates repo; release repo has 3.16.29) | 4,217,195 B |
+
+That is the packages themselves; their dependencies add more on top, so the
+final image-size delta still comes from the run-29 build log. The core ISO
+was ~3.02 GiB at run 27 and the owner accepted that as Part 1.
