@@ -133,18 +133,73 @@ Deliberately NOT in the image (the manager reports each honestly):
 | Compatibility Center Qt/QML app | NOT STARTED |
 | Baked-in engines (Wine/Steam/Proton in the core image) | NOT STARTED (opt-in chosen; reversible) |
 | Gamescope / MangoHud | NOT STARTED (image/pack) |
-| VYRA MAC COMPAT (Darling) | NOT STARTED (experimental) |
+| VYRA MAC COMPAT (Darling) | IMPLEMENTED 2026-11-30 (manager + fallback build path; Flatpak route N/A — see below; live Darling run still UNVERIFIED) |
 | VYRA INPUT (Priority 3) | NOT STARTED — next goal after this fraction |
 | VYRA REMOTE / SHIELD / RESTORE / ARM64 | NOT STARTED |
+
+## Darling (macOS) — added 2026-11-30 (owner order: integrate with a fallback, same execution as Windows, Flatpak distribution)
+
+**The Flatpak route does not exist.** Verified 2026-11-30 before writing
+any code: the full Flathub appstream collection contains zero "darling"
+entries, and the appstream lookup for id `darling` 404s. A Darling Flatpak
+was attempted by the Darling team in 2022 (Flathub Discourse #2298,
+manifest `org.darlinghq.Darling`, runtime 21.08) and stalled: Darling needs
+mount + PID namespaces (overlayfs for its DPREFIX prefixes) that Flatpak
+does not grant, and it never landed on Flathub. The Darling team says
+running Darling inside Flatpak is a future goal. No Fedora 45 package
+either (src.fedoraproject.org/rpms/darling 404). So the Flatpak
+distribution the owner asked for cannot be used — the fallback below is
+the distribution route, not a consolation prize: rootless Podman grants
+exactly the user namespaces Flatpak cannot.
+
+**Fallback design (mirrors the Windows execution):**
+- `scripts/vyra-darling-setup.sh` — `status | build | install | verify |
+  uninstall`, plus `--dry-run`. Rootless Podman container, Fedora 45 base
+  (same base as Vyra OS, so staged binaries link against the same library
+  versions the host ships), exact Fedora 45 build deps from
+  docs.darlinghq.org, `git clone --recursive darlinghq/darling`, cmake +
+  make, `make install DESTDIR=~/.local/share/vyra/darling`. Refuses root
+  (directive §9). Checks ≥4 GB RAM (docs minimum) and ≥10 GB free disk
+  before starting. Build takes up to ~1 hour; the dep layer is cached.
+- **No kernel module, ever.** Upstream dropped the Linux kernel module
+  requirement in 2022 (Darling progress report Q2 2023), but the DEB
+  releases still ship darling-dkms and their notes say to install both —
+  the sources disagree, so Vyra installs neither (directive §9: no
+  unverified kernel modules). The staged Darling runs without a module;
+  verified scope is CLI tools and `darling shell`. GUI macOS apps are
+  UNVERIFIED.
+- **x86-64 only.** Upstream Darling supports 64-bit x86 Linux only; the
+  manager honestly refuses ARM64 Mach-O (the ARM64 work lives in the
+  separate VibeDarling fork, which Vyra does not use).
+- **Manager changes** (`scripts/vyra-compat.py` + `config.json`): `darling`
+  is a sixth engine (flathub_id null, install_method container-build);
+  `vyra-compat install darling` runs the fallback builder; `detect` routes
+  Mach-O x86-64 to darling when staged, otherwise "unavailable" with the
+  install hint; ARM64 is refused; `run` resolves .app bundles to their
+  Contents/MacOS executable and launches `darling <exe>`; `status`/`engines`
+  report staged state + `darling_flatpak_available: false`.
+- **Verification (dev host, as user `nobody`, 2026-11-30): harness 21/21
+  PASS** (was 15/15) — new checks: x86-64 Mach-O without install →
+  unavailable + install hint; ARM64 → unavailable (x86-64 only); x86-64
+  with a fake staged Darling → route darling; setup `--dry-run` prints the
+  container build plan (podman + Fedora 45 deps + "NO kernel module").
+  End-to-end `run` against the fake staged binary launches it. A REAL
+  Darling build was NOT run here (up to ~1h, needs network + podman) and
+  no macOS app has been launched — that is run-29 boot-test work.
+- **This lands in run 29, NOT run 28** (run 28 was triggered before this
+  work). The run-28 5-minute test will exercise the Windows manager, not
+  Darling.
 
 ## What is NOT verified yet
 
 - Nothing here has run on the Vyra image yet. The manager + harness are
-  verified on a dev host only (15/15 harness checks). Live verification
-  needs run 28: boot the image, run `compat-test.py`, install Bottles
-  from Flathub, launch a real .exe, and record the result. Run 28 is
-  still blocked on the owner pasting build.yml (remote build.yml is still
-  the old version as of 2026-11-30 ~16:34 EST).
+  verified on a dev host only (21/21 harness checks, 2026-11-30). Live
+  verification needs run 28: boot the image, run `compat-test.py`, install Bottles
+  from Flathub, launch a real .exe, and record the result. Run 28 started
+  2026-11-30 21:33 EST (run 46562012997); the 5-minute boot test runs when
+  it finishes. Darling's live verification (real container build + a CLI
+  macOS binary + `darling shell`) needs run 29, which will include this
+  Darling integration.
 - No physical controller or game has been tested (Priority 3/9 work).
 - The Bottles `--dxvk --vkd3d` bottle-creation flags are documented in a
   Nov 2026 source; if they fail on the live image the manager falls back
@@ -152,11 +207,13 @@ Deliberately NOT in the image (the manager reports each honestly):
 
 ## Next
 
-1. Run 28 (owner pastes build.yml) → boot test → `compat-test.py` on the
+1. Run 28 (started 2026-11-30 21:33 EST) → boot test → `compat-test.py` on the
    live image → install Bottles → launch a real Windows .exe → record.
-2. Priority 3 — VYRA INPUT base (udev rules, SDL gamecontrollerdb,
+2. Run 29 → Darling live verification: `vyra-compat install darling`
+   (container build, up to ~1h) → `darling shell` smoke test → run a CLI
+   macOS binary → attempt a GUI app and document the result honestly.
+3. Priority 3 — VYRA INPUT base (udev rules, SDL gamecontrollerdb,
    device detection/classification; the 15-screen manager app after that).
-3. Qt/QML Compatibility Center app (replaces the Konsole menu as the
+4. Qt/QML Compatibility Center app (replaces the Konsole menu as the
    launcher UI).
-4. Priority 5 VYRA REMOTE, Priority 6 Darling (experimental, isolated),
-   Priority 7 ARM64/FEX/Box64, Priority 9 physical validation.
+5. Priority 5 VYRA REMOTE, Priority 7 ARM64/FEX/Box64, Priority 9 physical validation.

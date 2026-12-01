@@ -353,6 +353,12 @@ RUN mkdir -p /usr/share/discover \
 #   appstream API, 2026-11-30) into the user's Flatpak area, never into
 #   the immutable image. Bottles/Lutris CLI launch paths verified against
 #   their docs (bottles-cli run -b <bottle> -e <exe>; lutris:rungame[id]/).
+# - The Darling fallback builder (scripts/vyra-darling-setup.sh): Darling
+#   has NO Flatpak on Flathub (verified 2026-11-30 — zero entries in the
+#   full appstream collection), so macOS compatibility installs on demand
+#   as a rootless Podman container source build staged in user space
+#   (Fedora 45, no kernel module by design). The script itself is a text
+#   file copied here; nothing is built at image time.
 # - The Compatibility Center desktop entry (Konsole + manager --menu).
 # DELIBERATELY NOT baked in — the owner size decision is still open
 # (register options: packs / opt-in / accept a ~5-7 GiB Part 1): no Wine
@@ -361,12 +367,14 @@ RUN mkdir -p /usr/share/discover \
 #   on demand into user data; Proton arrives with Steam; Gamescope/
 #   MangoHud need the image or a pack (the manager reports them as
 #   unavailable until then). Darling stays experimental and uninstalled
-#   (directive §3.2 — never presented as working).
+#   (directive §3.2 — never presented as working); its fallback is the
+#   container source build above, not a Flatpak (none exists).
 # Verification is the live-system harness scripts/compat-test.py
 # (run on the booted image) + the run-28 boot test.
 COPY scripts/vyra-compat.py /usr/share/vyra/vyra-compat.py
 COPY scripts/vyra-compat/config.json /usr/share/vyra/compat/config.json
 COPY scripts/compat-test.py /usr/share/vyra/compat-test.py
+COPY scripts/vyra-darling-setup.sh /usr/share/vyra/vyra-darling-setup.sh
 COPY vyra-branding/applications/org.vyra.compat.desktop /usr/share/applications/org.vyra.compat.desktop
 RUN --mount=type=bind,source=certs/hatch-egress-ca.crt,target=/tmp/hatch-egress-ca.crt,ro \
     --mount=type=bind,source=scripts/sandbox-ca.sh,target=/tmp/sandbox-ca.sh,ro \
@@ -374,12 +382,14 @@ RUN --mount=type=bind,source=certs/hatch-egress-ca.crt,target=/tmp/hatch-egress-
     && dnf5 install -y fuse-libs \
     && dnf5 clean all \
     && flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo \
-    && chmod 0755 /usr/share/vyra/vyra-compat.py /usr/share/vyra/compat-test.py \
+    && chmod 0755 /usr/share/vyra/vyra-compat.py /usr/share/vyra/compat-test.py /usr/share/vyra/vyra-darling-setup.sh \
     && sh /tmp/sandbox-ca.sh remove \
     && flatpak remote-list | grep -q '^flathub' \
     && test -s /usr/share/vyra/vyra-compat.py \
     && test -s /usr/share/vyra/compat/config.json \
     && test -s /usr/share/vyra/compat-test.py \
+    && test -s /usr/share/vyra/vyra-darling-setup.sh \
+    && bash -n /usr/share/vyra/vyra-darling-setup.sh \
     && test -s /usr/share/applications/org.vyra.compat.desktop \
     && python3 -c "import sys; [compile(open(f).read(), f, 'exec') for f in sys.argv[1:]]" /usr/share/vyra/vyra-compat.py /usr/share/vyra/compat-test.py \
     && echo 'VYRA COMPAT foundation installed; Flathub remote configured'

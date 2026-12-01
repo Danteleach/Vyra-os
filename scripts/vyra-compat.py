@@ -9,8 +9,13 @@ profiles and compatibility reports in user data — never in the image.
 Delivery model (BUILD_CHANGE_REGISTER.md "Size tension"): engines are NOT
 baked into the image. They install ON DEMAND from Flathub into the user's
 Flatpak area (flatpak install --user). Wine arrives as a runner inside
-Bottles/Lutris; Proton arrives with Steam; Darling is experimental and is
-never presented as working. Gamescope/MangoHud need the image or a pack.
+Bottles/Lutris; Proton arrives with Steam. Darling (macOS) has NO Flatpak
+on Flathub (verified 2026-11-30: zero matches in the full appstream
+collection; the 2022 Flathub packaging attempt stalled on Darling's mount
++ PID namespace needs) — its fallback is a rootless Podman container
+source build (vyra-darling-setup.sh) staged in user space, never a kernel
+module, and it is never presented as working until staged and verified.
+Gamescope/MangoHud need the image or a pack.
 
 Rules (directive 9): never run a compatibility environment as root — this
 manager refuses to run as root at all. Never claim an engine works until
@@ -20,7 +25,7 @@ Usage:
   vyra-compat status                  engine + capability status (JSON)
   vyra-compat detect <file>           type / arch / routing recommendation
   vyra-compat engines                 list engines, install state, route
-  vyra-compat install <engine>        install an engine on demand (Flathub)
+  vyra-compat install <engine>        install an engine on demand (Flathub, or the Darling container build)
   vyra-compat run <file> [--engine E] [--force-compat] [--slug S] [--appid N] [--appname N]
   vyra-compat profile list|show|delete <name>
   vyra-compat report                  write a compatibility report (JSON)
@@ -187,8 +192,12 @@ def detect(path):
                 (cputype,) = struct.unpack_from(">I" if be else "<I", head, 4)
                 info["arch"] = MACHO_CPUTYPES.get(cputype, "unknown (cputype 0x%x)" % cputype)
         info["engine"] = "darling"
-        info["note"] = ("Darling is EXPERIMENTAL and NOT installed on Vyra OS. "
-                        "macOS compatibility is not available — do not present it as working.")
+        info["note"] = ("Darling is EXPERIMENTAL. No Flatpak exists on Flathub "
+                        "(verified 2026-11-30). Fallback: container source build "
+                        "— `vyra-compat install darling`. Upstream Darling is "
+                        "x86-64 only; ARM64 Mach-O cannot run. Do not present "
+                        "macOS compatibility as working until Darling is staged "
+                        "and verified.")
         return info
     if head[:4] == b"\x7fELF":
         if len(head) >= 20:
@@ -221,13 +230,57 @@ def routing_for(info, stem):
                             "using a compatibility layer (directive 3.3). "
                             "Use --force-compat to run it under %s anyway." % info["engine"])}
     if info["engine"] == "darling":
+        if info.get("arch") == "ARM64":
+            return {"route": "unavailable", "native": [],
+                    "message": ("Upstream Darling is x86-64 only — this ARM64 macOS "
+                                "binary cannot run on Vyra OS.")}
+        if darling_path():
+            return {"route": "darling", "native": [],
+                    "message": "No native build found — route to Darling (experimental, staged install)."}
         return {"route": "unavailable", "native": [],
-                "message": ("macOS compatibility (Darling) is experimental and NOT "
-                            "installed. This file cannot run on Vyra OS today.")}
+                "message": ("macOS compatibility (Darling) is not installed. "
+                            "Install it with: vyra-compat install darling "
+                            "(container source build, experimental; no Flatpak "
+                            "exists on Flathub). This file cannot run until then.")}
     return {"route": info["engine"] or "unknown", "native": native,
             "message": "No native build found — route to %s." % (info["engine"] or "no engine")}
 
+def resolve_macho_exe(path):
+    """Resolve a Mach-O file or a macOS .app bundle to its executable.
+    Returns the executable path or None. Never executes anything."""
+    p = Path(path)
+    if p.is_file():
+        info = detect(str(p))
+        return str(p) if info["type"] == "macOS executable (Mach-O)" else None
+    if p.is_dir() and p.name.lower().endswith(".app"):
+        macos = p / "Contents" / "MacOS"
+        if macos.is_dir():
+            for cand in sorted(macos.iterdir()):
+                if cand.is_file() and detect(str(cand))["type"] == "macOS executable (Mach-O)":
+                    return str(cand)
+    return None
+
 # ---------------------------------------------------------------- engines
+def darling_dir():
+    """Staged Darling install dir (user space). Env override for tests."""
+    return Path(os.environ.get("VYRA_DARLING_DIR") or
+                (Path.home() / ".local" / "share" / "vyra" / "darling"))
+
+def darling_path():
+    """Path to a usable `darling` binary: staged install first, then PATH."""
+    staged = darling_dir() / "bin" / "darling"
+    if staged.is_file() and os.access(staged, os.X_OK):
+        return str(staged)
+    return which("darling")
+
+def darling_setup_script():
+    """The fallback builder (vyra-darling-setup.sh): OS path, else repo path."""
+    for p in (Path("/usr/share/vyra/vyra-darling-setup.sh"),
+              Path(__file__).resolve().parent / "vyra-darling-setup.sh"):
+        if p.is_file():
+            return str(p)
+    return None
+
 def flatpak_remote_present():
     rc, out, _ = run(["flatpak", "remote-list"], timeout=20)
     return rc == 0 and any(l.startswith("flathub") for l in out.splitlines())
@@ -240,7 +293,13 @@ def engine_status():
     cfg = load_config()
     engines = []
     for e in cfg.get("engines", []):
-        inst = flatpak_installed(e["flathub_id"])
+        if e.get("flathub_id"):
+            inst = flatpak_installed(e["flathub_id"])
+        elif e["key"] == "darling":
+            # No Flatpak exists; install state = staged container build.
+            inst = bool(darling_path())
+        else:
+            inst = False
         engines.append({"key": e["key"], "name": e["name"],
                         "kind": e["kind"], "flathub_id": e["flathub_id"],
                         "installed": inst,
@@ -252,6 +311,7 @@ def engine_status():
     fuse2 = "libfuse.so.2" in fuse_out if rc == 0 else False
     if rc != 0:
         fuse2 = any(Path(d).glob("libfuse.so.2*") for d in ("/usr/lib64", "/usr/lib"))
+    dpath = darling_path()
     return {
         "vyra_version": vyra_version(),
         "flathub_remote": flatpak_remote_present(),
@@ -260,12 +320,18 @@ def engine_status():
         "libfuse_so_2_present": bool(fuse2),
         "gamescope": bool(which("gamescope")),
         "mangohud": bool(which("mangohud")),
-        "darling": bool(which("darling")),
+        "darling": bool(dpath),
+        "darling_path": dpath,
+        "darling_staged": bool(dpath and str(darling_dir()) in dpath),
+        "darling_flatpak_available": False,
         "engines": engines,
         "notes": ("System Wine, Gamescope and MangoHud are NOT in the image "
                   "(opt-in delivery: Wine arrives as a Bottles/Lutris runner, "
                   "Proton with Steam; Gamescope/MangoHud need the image or a "
-                  "pack). Darling is experimental and uninstalled."),
+                  "pack). Darling has NO Flatpak on Flathub (verified 2026-11-30); "
+                  "its fallback is the container source build "
+                  "(vyra-darling-setup.sh), staged in user space, no kernel "
+                  "module by design. Darling is experimental and x86-64 only."),
     }
 
 # ---------------------------------------------------------------- profiles
@@ -304,7 +370,8 @@ def cmd_engines(args):
     print("Gamescope: %s | MangoHud: %s | Darling: %s"
           % ("installed" if st["gamescope"] else "not installed (image/pack)",
              "installed" if st["mangohud"] else "not installed (image/pack)",
-             "installed" if st["darling"] else "experimental, not installed"))
+             "installed (%s)" % (st["darling_path"] or "?") if st["darling"]
+             else "not installed — vyra-compat install darling (container source build, experimental; no Flatpak exists)"))
     for e in st["engines"]:
         print("- %-12s %-28s %s" % (e["key"], e["name"],
               "installed" if e["installed"] else "not installed — vyra-compat install %s" % e["key"]))
@@ -318,6 +385,27 @@ def cmd_install(args):
         print("Unknown engine %r. Known: %s"
               % (args.engine, ", ".join(e["key"] for e in cfg.get("engines", []))))
         return 2
+    if eng["key"] == "darling":
+        # No Flatpak exists (verified 2026-11-30) — fallback: container
+        # source build via vyra-darling-setup.sh. Can take up to ~1 hour.
+        script = darling_setup_script()
+        if not script:
+            print("Darling fallback builder (vyra-darling-setup.sh) is missing "
+                  "from this system. It ships in the Vyra image.")
+            return 1
+        if darling_path():
+            print("Darling is already installed at %s." % darling_path())
+            return 0
+        print("Installing Darling from source in a rootless Podman container "
+              "(no Flatpak exists on Flathub). This can take up to ~1 hour, "
+              "needs network and at least 4 GB of RAM. No kernel module is "
+              "installed (Compatibility Directive 9).")
+        try:
+            r = subprocess.run([script, "install"], timeout=7200)
+            return r.returncode
+        except FileNotFoundError as e:
+            print("Install failed — helper missing: %s" % e)
+            return 127
     if flatpak_installed(eng["flathub_id"]):
         print("%s is already installed." % eng["name"])
         return 0
@@ -346,11 +434,19 @@ def clean_env(env):
     return clean
 
 def cmd_run(args):
-    info = detect(args.file)
+    target = args.file
+    if Path(target).is_dir() and Path(target).name.lower().endswith(".app"):
+        resolved = resolve_macho_exe(target)
+        if not resolved:
+            print("Could not find a Mach-O executable inside %s." % target)
+            return 1
+        print("Resolved %s to its executable: %s" % (target, resolved))
+        target = resolved
+    info = detect(target)
     if info["type"] == "unknown":
-        print("Cannot run %s: %s" % (args.file, info.get("note", "unrecognised format")))
+        print("Cannot run %s: %s" % (target, info.get("note", "unrecognised format")))
         return 2
-    stem = Path(args.file).stem
+    stem = Path(target).stem
     route = routing_for(info, stem)
     if route["route"] == "native-recommended" and not args.force_compat:
         print(route["message"])
@@ -362,17 +458,17 @@ def cmd_run(args):
         print(route["message"])
         return 1
     # Profile: create or update (last run, runs count).
-    prof = load_profile(stem) or {"name": stem, "file": str(Path(args.file).resolve()),
+    prof = load_profile(stem) or {"name": stem, "file": str(Path(target).resolve()),
                                   "engine": None, "env": {}, "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
                                   "runs": 0, "notes": []}
-    prof["file"] = str(Path(args.file).resolve())
+    prof["file"] = str(Path(target).resolve())
     prof["engine"] = args.engine or info["engine"] or prof.get("engine")
     prof["last_run"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     cfg = load_config()
     env = clean_env({**cfg.get("default_env", {}), **prof.get("env", {})})
     cmd = None
     if prof["engine"] == "native":
-        exe = str(Path(args.file).resolve())
+        exe = str(Path(target).resolve())
         if not os.access(exe, os.X_OK):
             try:
                 os.chmod(exe, 0o755)
@@ -402,7 +498,7 @@ def cmd_run(args):
                 print("Could not create bottle %r:\n%s\n%s" % (bottle, out or err, out2 or err2))
                 print("Create it once in the Bottles GUI, then re-run this command.")
                 return 1
-        exe = str(Path(args.file).resolve())
+        exe = str(Path(target).resolve())
         if not exe.startswith(str(Path.home())):
             print("Note: Bottles runs sandboxed — an .exe outside your home "
                   "may not be visible to it. If the launch fails, grant access:\n"
@@ -427,7 +523,7 @@ def cmd_run(args):
             print("Lutris launches games already registered in its library. "
                   "Add this game in Lutris first, then run:\n"
                   "  vyra-compat run %s --engine lutris --slug <game-slug>"
-                  % args.file)
+                  % target)
             return 1
         prof["lutris_slug"] = slug
         prof["lutris_id"] = gid
@@ -443,7 +539,7 @@ def cmd_run(args):
         if not appid:
             print("Steam launches games installed in its library by appID. "
                   "Add this game in Steam first, then run:\n"
-                  "  vyra-compat run %s --engine steam --appid <id>" % args.file)
+                  "  vyra-compat run %s --engine steam --appid <id>" % target)
             return 1
         prof["steam_appid"] = appid
         cmd = ["flatpak", "run", "com.valvesoftware.Steam",
@@ -456,17 +552,37 @@ def cmd_run(args):
         if not appname:
             print("Heroic launches games installed in its library by appName. "
                   "Install the game in Heroic first, then run:\n"
-                  "  vyra-compat run %s --engine heroic --appname <name>" % args.file)
+                  "  vyra-compat run %s --engine heroic --appname <name>" % target)
             return 1
         prof["heroic_appname"] = appname
         cmd = ["xdg-open", "heroic://launch/%s" % appname]
+    elif prof["engine"] == "darling":
+        dpath = darling_path()
+        if not dpath:
+            print("Darling is not installed. Run: vyra-compat install darling")
+            return 1
+        if info["type"] != "macOS executable (Mach-O)":
+            print("Darling runs macOS (Mach-O) binaries; %s is %s."
+                  % (target, info["type"]))
+            return 1
+        if info.get("arch") == "ARM64":
+            print("Upstream Darling is x86-64 only — this ARM64 macOS binary cannot run.")
+            return 1
+        exe = resolve_macho_exe(target)
+        if not exe:
+            print("Could not find a Mach-O executable in %s." % target)
+            return 1
+        if not exe.startswith(str(Path.home())):
+            print("Note: Darling runs in user space; a binary outside your home "
+                  "is fine to read, but its DPREFIX (~/.darling) lives in your home.")
+        cmd = [dpath, exe]
     else:
         print("No launch path for engine %r." % prof["engine"])
         return 2
     prof["runs"] = prof.get("runs", 0) + 1
     save_profile(prof)
     print("Launching %s via %s (profile %s, run #%d)..."
-          % (args.file, prof["engine"], prof["name"], prof["runs"]))
+          % (target, prof["engine"], prof["name"], prof["runs"]))
     try:
         r = subprocess.run(cmd, timeout=3600)
         return r.returncode
@@ -537,12 +653,14 @@ def cmd_test(args):
     print("[3] engines installed: %s" % (", ".join(inst) if inst else "none (on-demand)"))
     print("[4] libfuse.so.2 (AppImage runtime): %s"
           % ("present" if st["libfuse_so_2_present"] else "missing"))
+    print("[5] Darling: %s (Flatpak: not available on Flathub — fallback is the container build)"
+          % ("staged at %s" % st["darling_path"] if st["darling"] else "not installed"))
     prof = {"name": "_vyra_compat_selftest", "file": "/nonexistent/test.exe",
             "engine": "bottles", "env": {}, "created": "self-test",
             "runs": 0, "notes": ["self-test profile"]}
     save_profile(prof)
     back = load_profile("_vyra_compat_selftest")
-    print("[5] profile round-trip: %s" % ("OK" if back and back["engine"] == "bottles" else "FAIL"))
+    print("[6] profile round-trip: %s" % ("OK" if back and back["engine"] == "bottles" else "FAIL"))
     ok = ok and bool(back and back["engine"] == "bottles")
     profile_path("_vyra_compat_selftest").unlink(missing_ok=True)
     print("self-test: %s" % ("PASS" if ok else "FAIL"))
@@ -573,7 +691,7 @@ def cmd_menu(args):
             if f:
                 cmd_detect(argparse.Namespace(file=f))
         elif choice == "3":
-            print("Engines: bottles, lutris, heroic, steam, protonup-qt")
+            print("Engines: bottles, lutris, heroic, steam, protonup-qt, darling (container source build)")
             e = input("Engine: ").strip()
             if e:
                 cmd_install(argparse.Namespace(engine=e))
@@ -606,7 +724,7 @@ def main(argv=None):
     sub.add_parser("engines")
     p = sub.add_parser("install"); p.add_argument("engine")
     p = sub.add_parser("run"); p.add_argument("file")
-    p.add_argument("--engine", choices=["bottles", "lutris", "steam", "heroic", "native"])
+    p.add_argument("--engine", choices=["bottles", "lutris", "steam", "heroic", "native", "darling"])
     p.add_argument("--force-compat", action="store_true")
     p.add_argument("--slug"); p.add_argument("--appid"); p.add_argument("--appname")
     p = sub.add_parser("profile"); p.add_argument("action", choices=["list", "show", "delete"])

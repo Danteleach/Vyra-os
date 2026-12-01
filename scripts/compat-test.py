@@ -36,10 +36,13 @@ def info(name, detail=""):
     results.append((name, INFO, detail))
     print("[INFO] %s%s" % (name, (" — " + detail) if detail else ""))
 
-def run_mgr(*args, timeout=60):
+def run_mgr(*args, timeout=60, env=None):
     try:
+        e = dict(os.environ)
+        if env:
+            e.update(env)
         r = subprocess.run([sys.executable, str(MANAGER), *args],
-                           capture_output=True, text=True, timeout=timeout)
+                           capture_output=True, text=True, timeout=timeout, env=e)
         return r.returncode, r.stdout, r.stderr
     except Exception as e:
         return 1, "", str(e)
@@ -68,6 +71,11 @@ def make_fixtures(d):
     mo[0:4] = b"\xcf\xfa\xed\xfe"
     struct.pack_into("<I", mo, 4, 0x0100000C)
     f["macapp"] = bytes(mo)
+    # Mach-O x86-64 (little-endian 64-bit + cputype 0x01000007)
+    mo2 = bytearray(32)
+    mo2[0:4] = b"\xcf\xfa\xed\xfe"
+    struct.pack_into("<I", mo2, 4, 0x01000007)
+    f["macintel"] = bytes(mo2)
     # ELF x86-64
     el = bytearray(64)
     el[0:4] = b"\x7fELF"
@@ -96,10 +104,10 @@ def main():
     rc, out, err = run_mgr("status")
     try:
         st = json.loads(out)
-        has_engines = isinstance(st.get("engines"), list) and len(st["engines"]) >= 5
+        has_engines = isinstance(st.get("engines"), list) and len(st["engines"]) >= 6
     except Exception:
         st, has_engines = {}, False
-    check("manager status returns JSON with 5 engines", rc == 0 and has_engines,
+    check("manager status returns JSON with 6 engines", rc == 0 and has_engines,
           err.strip()[:200] if rc != 0 else "")
     ok = ok and rc == 0 and has_engines
     if st:
@@ -107,6 +115,7 @@ def main():
         info("engines installed on this system", ", ".join(inst) if inst else "none (on-demand)")
         info("Flathub remote", "configured" if st.get("flathub_remote") else "not configured")
         info("libfuse.so.2", "present" if st.get("libfuse_so_2_present") else "missing")
+        info("Darling Flatpak on Flathub", "available" if st.get("darling_flatpak_available") else "NOT AVAILABLE (verified — fallback is the container build)")
 
     # [2] Detection fixtures.
     expected = {
@@ -114,6 +123,7 @@ def main():
         "winarm64.exe": ("Windows executable (PE)", "ARM64", "bottles"),
         "win32.exe": ("Windows executable (PE)", "i386 (32-bit)", "bottles"),
         "macapp": ("macOS executable (Mach-O)", "ARM64", "darling"),
+        "macintel": ("macOS executable (Mach-O)", "x86-64", "darling"),
         "linuxbin": ("Linux executable (ELF)", "x86-64", "native"),
         "tool.AppImage": ("Linux AppImage", "x86-64", "native"),
         "setup.msi": ("Windows installer package (MSI)", None, "bottles"),
@@ -153,6 +163,65 @@ def main():
         check("native-first lookup finds Firefox in the catalogue", hit,
               "matches: %s" % [n.get("app_id") for n in natives])
         ok = ok and hit
+
+        # [6] Darling routing: x86-64 Mach-O is unavailable without a staged
+        # install (with the install hint); ARM64 is honestly refused; with a
+        # staged Darling it routes to darling.
+        rc, out, err = run_mgr("detect", str(fixtures["macintel"]))
+        try:
+            route = json.loads(out)["routing"]
+        except Exception:
+            route = {}
+        check("Darling: x86-64 Mach-O without install -> unavailable + install hint",
+              route.get("route") == "unavailable"
+              and "vyra-compat install darling" in route.get("message", ""),
+              "route=%r" % route.get("route"))
+        ok = ok and route.get("route") == "unavailable"
+        rc, out, err = run_mgr("detect", str(fixtures["macapp"]))
+        try:
+            route = json.loads(out)["routing"]
+        except Exception:
+            route = {}
+        check("Darling: ARM64 Mach-O -> unavailable (x86-64 only)",
+              route.get("route") == "unavailable"
+              and "x86-64 only" in route.get("message", ""),
+              "route=%r msg=%r" % (route.get("route"), route.get("message", "")))
+        ok = ok and route.get("route") == "unavailable"
+        staged = Path(td) / "fake-darling"
+        (staged / "bin").mkdir(parents=True)
+        fake = staged / "bin" / "darling"
+        fake.write_text("#!/bin/sh\necho fake-darling\n")
+        fake.chmod(0o755)
+        rc, out, err = run_mgr("detect", str(fixtures["macintel"]),
+                               env={"VYRA_DARLING_DIR": str(staged)})
+        try:
+            route = json.loads(out)["routing"]
+        except Exception:
+            route = {}
+        check("Darling: x86-64 Mach-O with staged install -> route darling",
+              route.get("route") == "darling", "route=%r" % route.get("route"))
+        ok = ok and route.get("route") == "darling"
+
+    # [7] Darling fallback builder dry-run: prints the container build plan
+    # (podman + Fedora 45 deps + no kernel module) without executing it.
+    setup = Path("/usr/share/vyra/vyra-darling-setup.sh")
+    if not setup.exists():
+        setup = HERE / "vyra-darling-setup.sh"
+    if setup.exists():
+        r = subprocess.run(["bash", str(setup), "build", "--dry-run"],
+                           capture_output=True, text=True, timeout=60)
+        plan = r.stdout
+        good = (r.returncode == 0 and "podman build" in plan
+                and "podman run" in plan and "cmake" in plan
+                and "NO kernel module" in plan
+                and "clang" in plan and "darlinghq/darling" in plan)
+        check("darling setup --dry-run prints the container build plan", good,
+              plan.strip().splitlines()[-1] if plan else "no output")
+        ok = ok and good
+    else:
+        check("darling setup script present next to the manager", False,
+              "missing: %s" % setup)
+        ok = False
 
     # [4] Built-in self-test (config + profile round-trip).
     rc, out, err = run_mgr("test")
