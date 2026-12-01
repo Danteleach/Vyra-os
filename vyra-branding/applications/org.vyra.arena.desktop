@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=VYRA ARENA
+GenericName=Game Center
+Comment=Vyra's game center — Game Mode launcher for your real games
+Exec=konsole -e /usr/share/vyra/vyra-arena.py --menu
+Icon=vyra
+Terminal=false
+Categories=Game;
+StartupNotify=true
+X-Vyra-Component=arena

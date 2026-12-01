@@ -426,6 +426,44 @@ RUN --mount=type=bind,source=certs/hatch-egress-ca.crt,target=/tmp/hatch-egress-
     && python3 -c "import json; json.load(open('/usr/share/vyra/model/tier-map.json'))" \
     && echo 'Vyra model engine installed (Ollama + Vulkan); weights download at first boot'
 
+# VYRA GAME MODE + VYRA ARENA launcher (build 29).
+# Game Mode = Feral GameMode (performance tuning while a game runs) +
+# Gamescope (fullscreen micro-compositor) + MangoHud (FPS overlay) +
+# the Arena launcher (scripts/vyra-arena.py: real-game library, per-game
+# performance profiles, Game Mode on/off). All three tools are Fedora 45
+# RPMs in Fedora's own repos (verified Nov 2026: gamemode 1.8.2-5.fc45,
+# mangohud 0.8.3~rc1-4.fc45, gamescope 3.16.31-1.fc45; i686 builds included
+# for 32-bit games). The launcher never invents games: the library comes
+# from VYRA COMPAT profiles + hand-added native games; the depiction's
+# concept titles and the Friends/Party/Achievements panels have no
+# backend and are reported as unavailable. The Qt/QML Arena app that
+# renders the owner's game-center depiction is a later step; the
+# interactive HTML replica is its design reference. The live user must
+# be added to the 'gamemode' group at install/first boot (the image
+# cannot do it — the live user does not exist at build time).
+COPY scripts/vyra-arena.py /usr/share/vyra/vyra-arena.py
+COPY scripts/arena-test.py /usr/share/vyra/arena-test.py
+COPY scripts/vyra-device-check.py /usr/share/vyra/vyra-device-check.py
+COPY vyra-devices /usr/share/vyra/devices
+COPY vyra-branding/applications/org.vyra.arena.desktop /usr/share/applications/org.vyra.arena.desktop
+RUN --mount=type=bind,source=certs/hatch-egress-ca.crt,target=/tmp/hatch-egress-ca.crt,ro \
+    --mount=type=bind,source=scripts/sandbox-ca.sh,target=/tmp/sandbox-ca.sh,ro \
+    sh /tmp/sandbox-ca.sh trust \
+    && dnf5 install -y gamemode gamemode.i686 mangohud mangohud.i686 gamescope \
+    && dnf5 clean all \
+    && chmod 0755 /usr/share/vyra/vyra-arena.py /usr/share/vyra/arena-test.py /usr/share/vyra/vyra-device-check.py \
+    && sh /tmp/sandbox-ca.sh remove \
+    && test -s /usr/share/vyra/vyra-arena.py \
+    && test -s /usr/share/vyra/arena-test.py \
+    && test -s /usr/share/vyra/vyra-device-check.py \
+    && test -s /usr/share/vyra/devices/retroid-pocket-5.json \
+    && test -s /usr/share/applications/org.vyra.arena.desktop \
+    && python3 -c "import sys; [compile(open(f).read(), f, 'exec') for f in sys.argv[1:]]" /usr/share/vyra/vyra-arena.py /usr/share/vyra/arena-test.py /usr/share/vyra/vyra-device-check.py \
+    && python3 -c "import json; json.load(open('/usr/share/vyra/devices/retroid-pocket-5.json'))" \
+    && echo 'VYRA Game Mode + Arena launcher installed (GameMode/Gamescope/MangoHud)'
+
 # This is a development foundation. The graphical login/session configuration,
-# bootable ISO composition, installer, Arena, and production branding are
+# bootable ISO composition, installer, and production branding are
 # separate gates (Phases 2-4, 7). This image alone is NOT a bootable ISO.
+# The Arena launcher + Game Mode tools are in the image from build 29;
+# the Qt/QML Arena app is still a later step.
