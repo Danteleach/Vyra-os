@@ -167,10 +167,11 @@ RUN kwriteconfig6 --file /etc/xdg/kdeglobals --group General --key ColorScheme B
 # Phase A3 (Wallpaper set) — Install the 5 new Vyra wallpaper designs
 # (Flow, Summit, Prism, Orbit, Ring) as selectable KDE wallpaper packages,
 # each with dark + light variants in 3 sizes, plus the VYRA STORE catalogue
-# data. Sources live under vyra-branding/wallpapers/ and vyra-branding/store/
-# (COPYed above). The Batch 01 hero (Vyra) stays the default wallpaper;
-# these are additional choices. The catalogue JSON is installed at
-# /usr/share/vyra/store/catalogue.json for the future Store app to read.
+# data (app catalogue + game catalogue, 2026-11-30). Sources live under
+# vyra-branding/wallpapers/ and vyra-branding/store/ (COPYed above). The
+# Batch 01 hero (Vyra) stays the default wallpaper; these are additional
+# choices. The catalogues are installed at /usr/share/vyra/store/*.json
+# for the future Store app to read.
 RUN for spec in flow:Flow summit:Summit prism:Prism orbit:Orbit ring:Ring; do \
         stem=${spec%%:*}; name=${spec##*:}; \
         install -d -m 0755 /usr/share/wallpapers/Vyra-${name}/contents/images \
@@ -188,9 +189,11 @@ RUN for spec in flow:Flow summit:Summit prism:Prism orbit:Orbit ring:Ring; do \
     done \
     && install -d -m 0755 /usr/share/vyra/store \
     && cp /usr/share/vyra/branding/store/catalogue.json /usr/share/vyra/store/catalogue.json \
+    && cp /usr/share/vyra/branding/store/games-catalogue.json /usr/share/vyra/store/games-catalogue.json \
     && ls -d /usr/share/wallpapers/Vyra-* \
     && test -s /usr/share/vyra/store/catalogue.json \
-    && echo 'wallpaper packages + store catalogue installed'
+    && test -s /usr/share/vyra/store/games-catalogue.json \
+    && echo 'wallpaper packages + store catalogues installed'
 
 # Phase A4 (UI identity) — Vyra logo home button, black wallpaper default,
 # Fedora logo replacement, floating glass dock.
