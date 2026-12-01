@@ -75,17 +75,17 @@ truth** — the `VERSION` file at the repo root — and every place that
 displays or uses the version reads it at build time, so one bump
 propagates everywhere:
 
-- `VERSION` holds the version (`0.0.0`).
-- `Containerfile`: `ARG Vyra_VERSION=0.0.0` (default mirrors the VERSION
+- `VERSION` holds the version (`1.1`).
+- `Containerfile`: `ARG Vyra_VERSION=1.1` (default mirrors the VERSION
   file); the image `LABEL`, `/usr/share/vyra/release`, and the os-release
   `PRETTY_NAME` all use `${Vyra_VERSION}`. `COPY VERSION
   /usr/share/vyra/VERSION` ships the file in the image for runtime readers.
 - CI (`build.yml`): the core-image build passes
   `--build-arg Vyra_VERSION=$(cat VERSION)`; artifact names use the
-  version (`vyra-os-0.0.0-qcow2`, `vyra-os-0.0.0-live-iso`).
+  version (`vyra-os-1.1-qcow2`, `vyra-os-1.1-live-iso`).
 - `scripts/hardware-report.py`: `vyra_version()` reads
   `/usr/share/vyra/VERSION`, then the repo `VERSION`, falling back to
-  `0.0.0`.
+  `1.1`.
 - `scripts/build-container.sh`, `build-iso.sh`, `build-iso-fedora.sh`:
   image tag derived from the `VERSION` file; `build-container.sh` also
   passes the build arg.
@@ -99,11 +99,11 @@ dated docs are records and are NOT rewritten):
 
 | Place | What shows the version |
 |---|---|
-| `VERSION` (repo root) | The version itself (`0.0.0`) — single source of truth |
-| `Containerfile` | `ARG Vyra_VERSION` + image `LABEL` + `/usr/share/vyra/release` + `/usr/share/vyra/VERSION` + os-release `PRETTY_NAME="Vyra OS 0.0.0"` (grep guard) |
+| `VERSION` (repo root) | The version itself (`1.1`) — single source of truth |
+| `Containerfile` | `ARG Vyra_VERSION` + image `LABEL` + `/usr/share/vyra/release` + `/usr/share/vyra/VERSION` + os-release `PRETTY_NAME="Vyra OS 1.1"` (grep guard) |
 | `scripts/hardware-report.py` | `vyra_version()` (reads the VERSION file) |
-| `.github/workflows/build.yml` | `--build-arg Vyra_VERSION=$(cat VERSION)` + artifact names `vyra-os-0.0.0-qcow2`, `vyra-os-0.0.0-live-iso` (owner edits workflow files via web UI only) |
-| `scripts/build-container.sh`, `build-iso.sh`, `build-iso-fedora.sh` | image tag `localhost/vyra-os:0.0.0` (derived from VERSION) |
+| `.github/workflows/build.yml` | `--build-arg Vyra_VERSION=$(cat VERSION)` + artifact names `vyra-os-1.1-qcow2`, `vyra-os-1.1-live-iso` (owner edits workflow files via web UI only) |
+| `scripts/build-container.sh`, `build-iso.sh`, `build-iso-fedora.sh` | image tag `localhost/vyra-os:1.1` (derived from VERSION) |
 
 Where the full name appears when 1.0 ships: product name in os-release
 PRETTY_NAME, installer, About screen, Welcome Center, release notes —
@@ -121,3 +121,22 @@ hardware-report.py, three build scripts — all remote-verified. The
 `1463ad0509f702f6451bdec43a64c8ac5979b27d032a6f17e7962115dc1231cb`, 254
 lines); the owner pastes it via web UI, then run 28 is triggered. The
 run-27 ISO (0.1.0-dev) is unaffected — its boot test proceeds as-is.
+
+## VyraOS 1.1 - Edison (Bulb): final stable (owner decision 2026-11-30)
+
+DECIDED 2026-11-30 ~18:33 EST (owner): the version is officially
+**VyraOS 1.1 - Edison (Bulb)**, as the final stable build. This supersedes
+the 0.0.0 pre-release reset for run 28 — the sections above are the
+historical record of the 2026-11-27 decision, not the current version.
+Run 28 now builds 1.1: `VERSION`, the Containerfile `ARG` default,
+build-script fallbacks, `hardware-report.py` fallback, the
+`vyra-compat.py` OS-version fallback, `build.yml` artifact names
+(`vyra-os-1.1-qcow2`, `vyra-os-1.1-live-iso`), the landing page, and the
+live docs all read 1.1. The single-source design is unchanged — only the
+value bumped. The three 2026-11-27 audit docs
+(`HIVE_2_PHASE1_AUDIT.md`, `HIVE_2_ADDENDUM_PHASE1_AUDIT.md`,
+`HIVE_2_DEEP_DIVE.md`) are dated records and were NOT rewritten; they
+still describe the 0.0.0 state at audit time. Note: the "final stable"
+label is the owner's decision; the stability evidence (a completed
+install, a real-hardware boot test) is still outstanding — run 28 + the
+KVM/hardware retest remain the verification.

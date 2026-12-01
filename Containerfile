@@ -1,4 +1,4 @@
-# Vyra OS foundation — pre-release image (0.0.0); version from the VERSION
+# Vyra OS foundation — VyraOS 1.1 - Edison (Bulb) image; version from the VERSION
 # file at the repo root (docs/VERSION_NAMING.md — single source of truth).
 # Base pinned by tag + per-arch digest, re-verified 2026-11-27
 # (the 2026-11-24 pin expired: Quay rebuilt the image and the old digest
@@ -26,7 +26,7 @@ FROM quay.io/fedora/fedora-bootc:45@sha256:30c120e9b7ad3d7c94ae9ead413025f316775
 # a build arg (--build-arg Vyra_VERSION=$(cat VERSION)); the default below
 # mirrors the VERSION file so local builds without the arg stay correct.
 # On a version bump, change VERSION first, then this default to match.
-ARG Vyra_VERSION=0.0.0
+ARG Vyra_VERSION=1.1
 
 LABEL org.opencontainers.image.title="Vyra OS"
 LABEL org.opencontainers.image.description="Vyra bootc-based Linux foundation"
@@ -388,6 +388,33 @@ RUN --mount=type=bind,source=certs/hatch-egress-ca.crt,target=/tmp/hatch-egress-
 COPY scripts/hardware-report.sh /usr/share/vyra/hardware-report.sh
 COPY scripts/hardware-report.py /usr/share/vyra/hardware-report.py
 RUN chmod 0755 /usr/share/vyra/hardware-report.sh /usr/share/vyra/hardware-report.py
+
+# Vyra model — the on-device AI (HIVE 2.0 S5, engine decision 2026-11-30).
+# Engine: Ollama + ollama-vulkan (Fedora 45 RPMs, verified 0.24.0-4.fc45;
+# ollama-vulkan ships libggml-vulkan.so — the ONLY Vulkan route in F45;
+# llama-cpp is cpu+hip only). Ships ollama.service (localhost-only,
+# user ollama, auto-restart). Base model: Qwen3.5 (Apache 2.0) — Vyra is
+# the base + Modelfile.template identity; weights are NOT in the image
+# (a 4B model is 3.3-4.0 GB) — the first-boot wizard pulls the tier that
+# fits the card (scripts/vyra-model-setup.sh), unmetered only, or builds
+# from a local GGUF (--gguf). Setup logic tested with stubbed ollama
+# (scripts/vyra-model-test.py, 10/10 pass); live run needs run 28+.
+COPY scripts/vyra-model-setup.sh /usr/share/vyra/vyra-model-setup.sh
+COPY scripts/vyra-model /usr/share/vyra/model
+RUN --mount=type=bind,source=certs/hatch-egress-ca.crt,target=/tmp/hatch-egress-ca.crt,ro \
+    --mount=type=bind,source=scripts/sandbox-ca.sh,target=/tmp/sandbox-ca.sh,ro \
+    sh /tmp/sandbox-ca.sh trust \
+    && dnf5 install -y ollama ollama-vulkan \
+    && dnf5 clean all \
+    && chmod 0755 /usr/share/vyra/vyra-model-setup.sh \
+    && sh /tmp/sandbox-ca.sh remove \
+    && test -s /usr/share/vyra/vyra-model-setup.sh \
+    && test -s /usr/share/vyra/model/tier-map.json \
+    && test -s /usr/share/vyra/model/Modelfile.template \
+    && test -s /usr/share/vyra/model/README.md \
+    && bash -n /usr/share/vyra/vyra-model-setup.sh \
+    && python3 -c "import json; json.load(open('/usr/share/vyra/model/tier-map.json'))" \
+    && echo 'Vyra model engine installed (Ollama + Vulkan); weights download at first boot'
 
 # This is a development foundation. The graphical login/session configuration,
 # bootable ISO composition, installer, Arena, and production branding are

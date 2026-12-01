@@ -73,7 +73,7 @@ def vyra_version():
                 return v
         except Exception:
             pass
-    return "0.0.0"
+    return "1.1"
 
 # ---------------------------------------------------------------- helpers
 def run(cmd, timeout=30):

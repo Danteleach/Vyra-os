@@ -112,7 +112,7 @@ users instead of with the bill (which is $0 either way).
   No seedbox, no tracker to run, no account beyond the one free IA
   account. If IA is ever unavailable, GitHub artifacts are the fallback
   for the current release only.
-- **Naming:** one IA item per release, e.g. `vyra-os-0-0-0-live-iso`
+- **Naming:** one IA item per release, e.g. `vyra-os-1-1-live-iso`
   (IA item names allow hyphens; keep them short and versioned). The
   `.torrent` and magnet are version-pinned — an old torrent keeps working
   for its old release; a new release gets a new torrent.
@@ -131,8 +131,7 @@ landing page's backend + the Hive coordination endpoints — NOT inference.
 Two tiny backends, both serverless, both $0:
 - Landing project (#1): one Edge Function, `GET /api/status`, reading
   the latest version + release date from KV (set at deploy time). It
-  powers the landing page's status line ("Latest: VyraOS 0.0.0 — in
-  development"). No user data, no AI call.
+  powers the landing page's status line ("Latest: VyraOS 1.1 — Edison (Bulb)"). No user data, no AI call.
 - Hive project (#2): `vyra-directory` Edge Function + KV namespace
   `vyra-hive-directory` (Collective register/discover + poll-based task
   mailbox) and `vyra-intake` Cloud Function + Blob bucket
